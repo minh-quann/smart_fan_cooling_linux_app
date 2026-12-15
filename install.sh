@@ -34,7 +34,8 @@ echo "Building release binary..."
 cargo build --release
 
 echo "Installing binary, icon, and desktop entry..."
-install -Dm755 "target/release/$BIN_NAME" "$BIN_DEST"
+install -Dm755 "target/release/$BIN_NAME" "$BIN_DEST.tmp"
+mv -f "$BIN_DEST.tmp" "$BIN_DEST"
 install -Dm644 "assets/icons/app_icon.png" "$ICON_DEST"
 
 mkdir -p "$APP_DIR"

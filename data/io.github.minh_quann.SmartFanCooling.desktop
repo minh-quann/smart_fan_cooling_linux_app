@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Smart Fan Cooling
+Comment=Native Linux controller for ESP32-S3 Smart Fan Cooling
+Exec=smart-fan-cooling
+Icon=io.github.minh_quann.SmartFanCooling
+Terminal=false
+Categories=System;Utility;HardwareSettings;
+StartupNotify=true

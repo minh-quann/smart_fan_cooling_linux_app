@@ -21,7 +21,9 @@ pub struct TelemetrySnapshot {
     pub gpu_vram_used_gb: f32,
     pub gpu_vram_total_gb: f32,
     pub gpu_fan_rpm: u16,
+    #[allow(dead_code)]
     pub gpu_name: String,
+    #[allow(dead_code)]
     pub cpu_name: String,
     pub ram_used_gb: f32,
     pub ram_total_gb: f32,

@@ -75,6 +75,7 @@ pub enum BackendCommand {
     SetFanOn(bool),
     SetAutoMode(bool),
     SetManualRpm(u16),
+    #[allow(dead_code)]
     SetManualPwm(u8),
     SelectProfile(String),
     ApplyPresetMode(String),
@@ -92,6 +93,7 @@ pub enum BackendCommand {
     SetLedCount(u16),
     ApplyOledConfig { disp: u8, config: OledLayoutConfig },
     ResetOledConfig { disp: u8 },
+    #[allow(dead_code)]
     SetCustomOledMode { disp: u8, enable: bool },
     AddAppMapping(AppMapping),
     ToggleAppMapping { index: usize, enabled: bool },
@@ -218,7 +220,8 @@ pub fn spawn_backend(
                                         .find(|p| p.id == m.profile_id)
                                         .cloned()
                                         .unwrap_or_else(|| s.settings.active_profile().clone());
-                                    (prof, Some(format!("{} -> {}", m.process_name, prof.name)))
+                                    let label = format!("{} -> {}", m.process_name, prof.name);
+                                    (prof, Some(label))
                                 }
                                 None => (s.settings.active_profile().clone(), None),
                             };

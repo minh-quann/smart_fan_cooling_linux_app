@@ -2,6 +2,7 @@ use crate::config::settings::OledLayoutConfig;
 use crate::hardware::sensors::TelemetrySnapshot;
 use crate::protocol::commands::OLED_WIDGET_NAMES;
 use crate::ui::state::{BackendCommand, SharedState};
+use gtk4::cairo;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;

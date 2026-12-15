@@ -55,6 +55,7 @@ enum SerialWorkerMsg {
 
 /// Manages a persistent USB serial connection to the ESP32-S3 controller.
 pub struct SerialClient {
+    #[allow(dead_code)]
     port_name: String,
     tx: Sender<SerialWorkerMsg>,
     logs: Arc<Mutex<VecDeque<String>>>,
@@ -163,6 +164,7 @@ impl SerialClient {
         })
     }
 
+    #[allow(dead_code)]
     pub fn port_name(&self) -> &str {
         &self.port_name
     }

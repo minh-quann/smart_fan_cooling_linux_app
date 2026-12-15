@@ -20,6 +20,20 @@ Native Linux desktop controller for the **ESP32-S3 Smart Fan Cooling** hardware 
 cargo run --release
 ```
 
+## Install as Desktop App
+
+Build the release binary and install the binary, icon, and `.desktop` launcher into `~/.local`:
+
+```bash
+./install.sh
+```
+
+To uninstall:
+
+```bash
+./install.sh --uninstall
+```
+
 Run unit tests:
 
 ```bash

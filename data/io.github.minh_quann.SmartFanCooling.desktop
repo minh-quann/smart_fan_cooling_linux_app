@@ -7,3 +7,4 @@ Icon=io.github.minh_quann.SmartFanCooling
 Terminal=false
 Categories=System;Utility;HardwareSettings;
 StartupNotify=true
+StartupWMClass=io.github.minh_quann.SmartFanCooling

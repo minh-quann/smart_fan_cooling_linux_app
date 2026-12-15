@@ -20,6 +20,7 @@ fn main() {
 
     let app = adw::Application::builder().application_id(APP_ID).build();
     app.connect_activate(move |app| {
+        gtk4::Window::set_default_icon_name(APP_ID);
         build_main_window(app, Arc::clone(&shared), backend_tx.clone());
     });
 

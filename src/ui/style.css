@@ -1,0 +1,57 @@
+.metric-value {
+    font-size: 26px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+
+.metric-unit {
+    font-size: 13px;
+    font-weight: 600;
+    opacity: 0.72;
+}
+
+.metric-sub {
+    font-size: 12px;
+    opacity: 0.75;
+    font-variant-numeric: tabular-nums;
+}
+
+.status-pill-connected {
+    background-color: alpha(@success_color, 0.18);
+    color: @success_color;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.status-pill-disconnected {
+    background-color: alpha(@window_fg_color, 0.08);
+    color: alpha(@window_fg_color, 0.72);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.rpm-pill {
+    background-color: alpha(@accent_bg_color, 0.18);
+    color: @accent_color;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.serial-log {
+    font-family: monospace;
+    font-size: 12px;
+}
+
+.color-swatch {
+    min-width: 28px;
+    min-height: 28px;
+    border-radius: 999px;
+    padding: 0;
+}

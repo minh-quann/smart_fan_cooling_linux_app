@@ -11,8 +11,6 @@ use gtk4::{gdk, glib};
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use std::cell::Cell;
-use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
@@ -21,11 +19,10 @@ pub fn build_main_window(
     app: &adw::Application,
     shared: Arc<Mutex<SharedState>>,
     tx: UnboundedSender<BackendCommand>,
-) {
+) -> adw::ApplicationWindow {
     load_css();
 
     let tray_rx = spawn_tray(Arc::clone(&shared), tx.clone());
-    let force_quit = Rc::new(Cell::new(false));
 
     // Sidebar navigation list
     let nav_items = [
@@ -140,10 +137,9 @@ pub fn build_main_window(
     // Minimize to tray on close when enabled
     {
         let shared_c = Arc::clone(&shared);
-        let fq = Rc::clone(&force_quit);
         let tx_c = tx.clone();
         window.connect_close_request(move |win| {
-            if !fq.get() && shared_c.lock().unwrap().settings.minimize_to_tray {
+            if shared_c.lock().unwrap().settings.minimize_to_tray {
                 win.set_visible(false);
                 return glib::Propagation::Stop;
             }
@@ -155,13 +151,13 @@ pub fn build_main_window(
     // Ctrl+Q cleanly shuts down the app and ESP32 connection
     let quit_action = gtk4::gio::SimpleAction::new("quit", None);
     {
-        let fq = Rc::clone(&force_quit);
-        let win = window.clone();
+        let app = app.downgrade();
         let tx_c = tx.clone();
         quit_action.connect_activate(move |_, _| {
-            fq.set(true);
             let _ = tx_c.send(BackendCommand::Shutdown);
-            win.close();
+            if let Some(app) = app.upgrade() {
+                app.quit();
+            }
         });
     }
     app.add_action(&quit_action);
@@ -171,22 +167,21 @@ pub fn build_main_window(
     {
         let shared_c = Arc::clone(&shared);
         let win_c = window.clone();
-        let fq = Rc::clone(&force_quit);
-        let tx_c = tx.clone();
         glib::timeout_add_local(Duration::from_millis(250), move || {
             while let Ok(action) = tray_rx.try_recv() {
                 match action {
                     TrayUiAction::ShowWindow => {
-                        win_c.set_visible(true);
                         win_c.present();
                     }
                     TrayUiAction::QuitApp => {
-                        fq.set(true);
-                        let _ = tx_c.send(BackendCommand::Shutdown);
-                        win_c.close();
+                        quit_action.activate(None);
                         return glib::ControlFlow::Break;
                     }
                 }
+            }
+
+            if !win_c.is_visible() {
+                return glib::ControlFlow::Continue;
             }
 
             let snapshot = shared_c.lock().unwrap().clone();
@@ -219,7 +214,7 @@ pub fn build_main_window(
         });
     }
 
-    window.present();
+    window
 }
 
 fn load_css() {

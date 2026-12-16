@@ -38,6 +38,10 @@ pub fn build_settings_page(
     let autostart_row = adw::SwitchRow::builder()
         .title("Khởi động cùng Linux (~/.config/autostart)")
         .build();
+    let start_in_tray_row = adw::SwitchRow::builder()
+        .title("Khởi động vào System Tray")
+        .subtitle("Áp dụng từ lần mở ứng dụng tiếp theo")
+        .build();
     let tray_row = adw::SwitchRow::builder()
         .title("Thu nhỏ xuống System Tray khi đóng cửa sổ")
         .build();
@@ -55,6 +59,7 @@ pub fn build_settings_page(
     interval_row.add_suffix(&interval_spin);
 
     sys_group.add(&autostart_row);
+    sys_group.add(&start_in_tray_row);
     sys_group.add(&tray_row);
     sys_group.add(&auto_serial_row);
     sys_group.add(&interval_row);
@@ -92,6 +97,7 @@ pub fn build_settings_page(
         let shared_c = Arc::clone(&shared);
         let tx_c = tx.clone();
         let autostart_r = autostart_row.clone();
+        let start_in_tray_r = start_in_tray_row.clone();
         let tray_r = tray_row.clone();
         let auto_ser_r = auto_serial_row.clone();
         let int_s = interval_spin.clone();
@@ -108,6 +114,7 @@ pub fn build_settings_page(
             }
             let mut settings = shared_c.lock().unwrap().settings.clone();
             settings.start_with_linux = autostart_r.is_active();
+            settings.start_in_tray = start_in_tray_r.is_active();
             settings.minimize_to_tray = tray_r.is_active();
             settings.auto_connect_serial = auto_ser_r.is_active();
             settings.refresh_interval_ms = (int_s.value() as u64).clamp(500, 3000);
@@ -123,6 +130,7 @@ pub fn build_settings_page(
 
     for sw in [
         &autostart_row,
+        &start_in_tray_row,
         &tray_row,
         &auto_serial_row,
         &cpu_sw,
@@ -149,6 +157,7 @@ pub fn build_settings_page(
         guard.set(true);
         let s = &state.settings;
         autostart_row.set_active(s.start_with_linux);
+        start_in_tray_row.set_active(s.start_in_tray);
         tray_row.set_active(s.minimize_to_tray);
         auto_serial_row.set_active(s.auto_connect_serial);
         interval_adj.set_value(s.refresh_interval_ms as f64);

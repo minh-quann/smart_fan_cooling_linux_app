@@ -106,6 +106,7 @@ impl Default for AppMapping {
 #[serde(default)]
 pub struct AppSettings {
     pub start_with_linux: bool,
+    pub start_in_tray: bool,
     pub minimize_to_tray: bool,
     pub baud_rate: u32,
     pub last_serial_port: Option<String>,
@@ -128,6 +129,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             start_with_linux: false,
+            start_in_tray: false,
             minimize_to_tray: true,
             baud_rate: 115200,
             last_serial_port: None,

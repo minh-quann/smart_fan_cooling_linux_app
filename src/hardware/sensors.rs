@@ -61,6 +61,8 @@ pub struct HardwareMonitor {
     nvml: Option<Nvml>,
     cpu_name: String,
     gpu_name: String,
+    hwmon_dirs: HashMap<String, Vec<PathBuf>>,
+    cpu_freq_paths: Vec<PathBuf>,
     prev_cpu_idle: u64,
     prev_cpu_total: u64,
     prev_rapl_uj: Option<u64>,
@@ -68,7 +70,7 @@ pub struct HardwareMonitor {
 }
 
 impl HardwareMonitor {
-    /// Initializes the hardware monitor and caches static CPU/GPU identifiers.
+    /// Initializes the hardware monitor and caches static CPU/GPU/sysfs paths.
     pub fn new() -> Self {
         let nvml = Nvml::init().ok();
         let gpu_name = nvml
@@ -78,11 +80,15 @@ impl HardwareMonitor {
             .unwrap_or_else(|| "Integrated / Unknown GPU".to_string());
 
         let cpu_name = read_cpu_model_name();
+        let hwmon_dirs = discover_hwmon_by_name();
+        let cpu_freq_paths = discover_cpu_freq_paths();
 
         Self {
             nvml,
             cpu_name,
             gpu_name,
+            hwmon_dirs,
+            cpu_freq_paths,
             prev_cpu_idle: 0,
             prev_cpu_total: 0,
             prev_rapl_uj: None,
@@ -99,23 +105,21 @@ impl HardwareMonitor {
             ..Default::default()
         };
 
-        let hwmon_dirs = discover_hwmon_by_name();
-
         if mask.cpu {
-            snap.cpu_temp = read_cpu_temp(&hwmon_dirs);
+            snap.cpu_temp = read_cpu_temp(&self.hwmon_dirs);
             snap.cpu_usage = self.read_cpu_usage();
-            snap.cpu_clock_ghz = read_cpu_clock_ghz();
+            snap.cpu_clock_ghz = read_cpu_clock_ghz(&self.cpu_freq_paths);
             snap.cpu_power_w = self.read_cpu_power_w();
         }
 
         if mask.laptop_fans {
-            let (cpu_fan, gpu_fan) = read_laptop_fans(&hwmon_dirs);
+            let (cpu_fan, gpu_fan) = read_laptop_fans(&self.hwmon_dirs);
             snap.cpu_fan_rpm = cpu_fan;
             snap.gpu_fan_rpm = gpu_fan;
         }
 
         if mask.gpu {
-            self.fill_gpu_metrics(&hwmon_dirs, &mut snap);
+            self.fill_gpu_metrics(&self.hwmon_dirs, &mut snap);
         }
 
         if mask.ram {
@@ -125,11 +129,11 @@ impl HardwareMonitor {
         }
 
         if mask.storage {
-            snap.ssd_temp = read_nvme_max_temp(&hwmon_dirs);
+            snap.ssd_temp = read_nvme_max_temp(&self.hwmon_dirs);
         }
 
         if mask.board {
-            snap.board_temp = read_board_temp(&hwmon_dirs);
+            snap.board_temp = read_board_temp(&self.hwmon_dirs);
         }
 
         snap
@@ -379,20 +383,29 @@ fn read_board_temp(hwmon_dirs: &HashMap<String, Vec<PathBuf>>) -> f32 {
     0.0
 }
 
-fn read_cpu_clock_ghz() -> f32 {
+fn discover_cpu_freq_paths() -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir("/sys/devices/system/cpu") else {
-        return 0.0;
+        return Vec::new();
     };
-    let mut sum_khz = 0.0f64;
-    let mut count = 0u32;
-
+    let mut paths = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name();
         let s = name.to_string_lossy();
-        if !s.starts_with("cpu") || !s[3..].chars().all(|c| c.is_ascii_digit()) {
-            continue;
+        if s.starts_with("cpu") && s[3..].chars().all(|c| c.is_ascii_digit()) {
+            let freq_path = entry.path().join("cpufreq/scaling_cur_freq");
+            if freq_path.exists() {
+                paths.push(freq_path);
+            }
         }
-        let freq_path = entry.path().join("cpufreq/scaling_cur_freq");
+    }
+    paths
+}
+
+fn read_cpu_clock_ghz(freq_paths: &[PathBuf]) -> f32 {
+    let mut sum_khz = 0.0f64;
+    let mut count = 0u32;
+
+    for freq_path in freq_paths {
         if let Ok(raw) = fs::read_to_string(freq_path) {
             if let Ok(khz) = raw.trim().parse::<f64>() {
                 sum_khz += khz;

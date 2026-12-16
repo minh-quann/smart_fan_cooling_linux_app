@@ -11,6 +11,8 @@ use gtk4::{gdk, glib};
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
@@ -23,6 +25,7 @@ pub fn build_main_window(
     load_css();
 
     let tray_rx = spawn_tray(Arc::clone(&shared), tx.clone());
+    let last_seen_revision = Rc::new(Cell::new(0u64));
 
     // Sidebar navigation list
     let nav_items = [
@@ -120,6 +123,7 @@ pub fn build_main_window(
         let stack_c = stack.clone();
         let content_p = content_page.clone();
         let split_c = split_view.clone();
+        let rev_c = Rc::clone(&last_seen_revision);
         sidebar_list.connect_row_selected(move |_, row| {
             let Some(row) = row else { return };
             let idx = row.index() as usize;
@@ -127,6 +131,7 @@ pub fn build_main_window(
                 stack_c.set_visible_child_name(name);
                 content_p.set_title(title);
                 split_c.set_show_content(true);
+                rev_c.set(0);
             }
         });
     }
@@ -163,14 +168,17 @@ pub fn build_main_window(
     app.add_action(&quit_action);
     app.set_accels_for_action("app.quit", &["<Ctrl>q"]);
 
-    // Periodic 250ms UI refresh & tray command polling
+    // Periodic 250ms UI refresh & tray command polling (skips work when minimized or unchanged)
     {
         let shared_c = Arc::clone(&shared);
         let win_c = window.clone();
+        let stack_c = stack.clone();
+        let rev_c = Rc::clone(&last_seen_revision);
         glib::timeout_add_local(Duration::from_millis(250), move || {
             while let Ok(action) = tray_rx.try_recv() {
                 match action {
                     TrayUiAction::ShowWindow => {
+                        rev_c.set(0);
                         win_c.present();
                     }
                     TrayUiAction::QuitApp => {
@@ -184,7 +192,15 @@ pub fn build_main_window(
                 return glib::ControlFlow::Continue;
             }
 
-            let snapshot = shared_c.lock().unwrap().clone();
+            let snapshot = {
+                let guard = shared_c.lock().unwrap();
+                if guard.revision == rev_c.get() {
+                    return glib::ControlFlow::Continue;
+                }
+                rev_c.set(guard.revision);
+                guard.clone()
+            };
+
             if snapshot.serial_connected {
                 let port = snapshot.active_port.as_deref().unwrap_or("USB");
                 conn_badge.set_text(&format!("USB: {port}"));
@@ -202,13 +218,16 @@ pub fn build_main_window(
             }
             rpm_badge.set_text(&format!("{} RPM", snapshot.esp_rpm));
 
-            dashboard_page.refresh(&snapshot);
-            fan_curve_page.refresh(&snapshot);
-            rgb_page.refresh(&snapshot);
-            oled_page.refresh(&snapshot);
-            profiles_page.refresh(&snapshot);
-            connection_page.refresh(&snapshot);
-            settings_page.refresh(&snapshot);
+            match stack_c.visible_child_name().as_deref() {
+                Some("dashboard") => dashboard_page.refresh(&snapshot),
+                Some("fan-curve") => fan_curve_page.refresh(&snapshot),
+                Some("rgb") => rgb_page.refresh(&snapshot),
+                Some("oled") => oled_page.refresh(&snapshot),
+                Some("profiles") => profiles_page.refresh(&snapshot),
+                Some("connection") => connection_page.refresh(&snapshot),
+                Some("settings") => settings_page.refresh(&snapshot),
+                _ => {}
+            }
 
             glib::ControlFlow::Continue
         });

@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 /// Shared application state read by the GTK4 UI and tray service, updated by the Tokio worker.
 #[derive(Debug, Clone)]
 pub struct SharedState {
+    pub revision: u64,
     pub settings: AppSettings,
     pub telemetry: TelemetrySnapshot,
     pub esp_rpm: u16,
@@ -41,6 +42,7 @@ impl SharedState {
     pub fn new(settings: AppSettings) -> Self {
         let active = settings.active_profile().clone();
         Self {
+            revision: 1,
             settings,
             telemetry: TelemetrySnapshot::default(),
             esp_rpm: 0,
@@ -61,6 +63,11 @@ impl SharedState {
             pin_test_text: "Chưa kiểm tra".to_string(),
             status_message: None,
         }
+    }
+
+    /// Increments the state revision counter so the UI refreshes only on actual changes.
+    pub fn bump(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
     }
 }
 
@@ -112,7 +119,7 @@ pub fn spawn_backend(
     let (tx, mut rx) = mpsc::unbounded_channel::<BackendCommand>();
 
     std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_multi_thread()
+        let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("Failed to create Tokio runtime");
@@ -142,6 +149,7 @@ pub fn spawn_backend(
             }
 
             let mut last_auto_pwm: Option<u8> = None;
+            let mut tick_count: u64 = 0;
 
             loop {
                 let interval_ms = {
@@ -192,6 +200,7 @@ pub fn spawn_backend(
                         }
 
                         // Poll hardware sensors
+                        tick_count = tick_count.wrapping_add(1);
                         let mask = {
                             let s = shared.lock().unwrap();
                             SensorPollMask {
@@ -205,27 +214,42 @@ pub fn spawn_backend(
                         };
                         let snap = monitor.sample(mask);
 
-                        // Determine effective profile (AppMapping override if matched in /proc)
+                        // Determine effective profile (throttle /proc scan to every 3rd tick)
                         let (effective_profile, override_label, serial_logs_snap, serial_alive) = {
                             let mut s = shared.lock().unwrap();
                             s.telemetry = snap.clone();
 
-                            let active_map = find_active_mapping(&s.settings.app_mappings);
-                            let (profile, override_name) = match active_map {
-                                Some(m) => {
-                                    let prof = s
+                            if tick_count % 3 == 1 {
+                                let active_map = find_active_mapping(&s.settings.app_mappings);
+                                s.active_app_override = active_map.map(|m| {
+                                    let prof_name = s
                                         .settings
                                         .profiles
                                         .iter()
                                         .find(|p| p.id == m.profile_id)
+                                        .map(|p| p.name.as_str())
+                                        .unwrap_or(&m.profile_id);
+                                    format!("{} -> {}", m.process_name, prof_name)
+                                });
+                            }
+
+                            let (profile, override_name) = match &s.active_app_override {
+                                Some(ov) => {
+                                    let proc_key = ov.split(" -> ").next().unwrap_or("");
+                                    let prof_id = s
+                                        .settings
+                                        .app_mappings
+                                        .iter()
+                                        .find(|m| m.enabled && m.process_name == proc_key)
+                                        .map(|m| m.profile_id.as_str());
+                                    let prof = prof_id
+                                        .and_then(|id| s.settings.profiles.iter().find(|p| p.id == id))
                                         .cloned()
                                         .unwrap_or_else(|| s.settings.active_profile().clone());
-                                    let label = format!("{} -> {}", m.process_name, prof.name);
-                                    (prof, Some(label))
+                                    (prof, Some(ov.clone()))
                                 }
                                 None => (s.settings.active_profile().clone(), None),
                             };
-                            s.active_app_override = override_name.clone();
 
                             let (logs, alive) = match &serial_client {
                                 Some(c) => (c.recent_logs(), c.is_connected()),
@@ -238,6 +262,7 @@ pub fn spawn_backend(
                             if !logs.is_empty() {
                                 s.serial_logs = logs.clone();
                             }
+                            s.bump();
                             (profile, override_name, logs, alive)
                         };
                         let _ = (override_label, serial_logs_snap);
@@ -306,6 +331,7 @@ async fn connect_serial_inner(
     let shared_cb = Arc::clone(shared);
     match SerialClient::connect(port, baud_rate, move |resp| {
         let mut s = shared_cb.lock().unwrap();
+        s.bump();
         match resp {
             EspResponse::Telemetry {
                 fan_pct,
@@ -396,6 +422,26 @@ async fn connect_serial_inner(
 }
 
 async fn handle_command(
+    cmd: BackendCommand,
+    shared: &Arc<Mutex<SharedState>>,
+    serial_client: &mut Option<SerialClient>,
+    ble_client: &Arc<BleClient>,
+    curve_ctrl: &mut FanCurveController,
+    last_auto_pwm: &mut Option<u8>,
+) {
+    handle_command_inner(
+        cmd,
+        shared,
+        serial_client,
+        ble_client,
+        curve_ctrl,
+        last_auto_pwm,
+    )
+    .await;
+    shared.lock().unwrap().bump();
+}
+
+async fn handle_command_inner(
     cmd: BackendCommand,
     shared: &Arc<Mutex<SharedState>>,
     serial_client: &mut Option<SerialClient>,
